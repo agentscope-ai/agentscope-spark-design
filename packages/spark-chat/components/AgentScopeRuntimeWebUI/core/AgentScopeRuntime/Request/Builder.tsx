@@ -82,9 +82,10 @@ class AgentScopeRuntimeRequestBuilder {
   handle(data: IAgentScopeRuntimeWebUIInputData) {
     this.data = { input: [] };
 
-    const content: IContent[] = [
-      this.buildTextContent(data.query),
-    ];
+    const content: IContent[] = [];
+    if (data.query?.trim() || !data.fileList?.length) {
+      content.push(this.buildTextContent(data.query));
+    }
 
     if (data.fileList?.length) {
       data.fileList.forEach(item => {

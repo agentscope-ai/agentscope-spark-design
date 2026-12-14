@@ -28,7 +28,7 @@ function DefaultRequestRender(props: {
   const cards = useMemo(() => {
 
     return props.data.input[0].content.reduce<any>((p, c) => {
-      if (c.type === AgentScopeRuntimeContentType.TEXT) {
+      if (c.type === AgentScopeRuntimeContentType.TEXT && c.text?.trim()) {
         p.push({
           code: 'Text',
           data: {
