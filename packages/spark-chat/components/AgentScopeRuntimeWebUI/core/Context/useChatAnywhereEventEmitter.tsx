@@ -43,7 +43,7 @@ interface ChatAnywhereCommandResultMap {
   handleApproval: void;
   handleExecute: IAgentScopeRuntimeWebUIRunHandle;
   handleCancelExecution: IAgentScopeRuntimeWebUICancelResult;
-  handleResumeExecution: IAgentScopeRuntimeWebUIRunHandle;
+  handleResumeExecution: IAgentScopeRuntimeWebUIRunHandle | undefined;
   handleGetActiveRun: IAgentScopeRuntimeWebUIRunHandle | undefined;
 }
 

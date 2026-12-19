@@ -10,6 +10,13 @@ export interface ChatControllerCurrentQA {
   activeSessionId?: string;
   /** Public Run id associated with the active request, when externally orchestrated. */
   activeRunId?: string;
+  /**
+   * Request id of an in-flight direct submission (input box, no public Run).
+   * Set while the submission owns the transport — including the window after
+   * dispatch but before backend acceptance — and cleared when it settles.
+   * Reconnect/resume must not abort it.
+   */
+  directSubmitRequestId?: number;
   execution?: ChatRunContext;
   activeQueueSessionId?: string;
   cancelRequestedRequestId?: number;

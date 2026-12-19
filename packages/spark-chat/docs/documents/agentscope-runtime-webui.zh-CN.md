@@ -492,6 +492,8 @@ function resume(item: HostQueueItem) {
 
 `execution.execute` 绕过 `beforeSubmit` 和 SDK 内置队列策略，因此不会重复入队；同一挂载实例内重复传入 `clientRequestId` 会返回同一个活动 Run。状态按 `preparing → submitting → accepted → streaming → completed/failed/canceled` 演进；SSE 在终态事件前断开会进入 `disconnected`，`completion` 保持 pending，调用 `execution.resume` 后沿用同一 Run 进入 `reconnecting`，不会创建新的业务提交。`execution.cancel({ runId })` 在返回时保证本地流和消息状态也已终止。
 
+`execution.resume` 不会中止同会话仍在途的输入框直接提交：当该会话存在已派发、尚未被后端接受或未结束的普通 UI 提交时，`resume` 为 no-op 并返回 `undefined`（不创建公开 Run、不 abort 在途请求），宿主可待该提交结束后重试。`execution.getActiveRun` 仅反映公开 Run 生命周期，不覆盖输入框直接提交；判断会话是否空闲应同时参考输入 `loading`。
+
 `ref.input.submit` 仍适合简单的外部触发提交，也会完整保留 `IAgentScopeRuntimeWebUIInputData`；持久化业务队列应使用 `ref.execution` 区分三种 `backendAcceptance`：`not-submitted`（尚未调用发送适配器，失败时可重试）、`unknown`（已调用适配器，但没有收到成功响应，是否受理未知）、`accepted`（已收到成功响应，或宿主明确恢复已有 Run）。只有 `not-submitted` 的失败会返回 `retryable: true`；`backendAccepted: false` / `accepted: false` 本身不能证明后端未受理。对于 `unknown`，宿主应查询后端状态或使用后端明确支持的幂等协议后决定是否重发。
 
 业务方自己的队列及 `api.fetch` 都应使用入队时保存的 `session_id`，不要在恢复发送后重新读取全局活动会话。`runId` / `clientRequestId` 会传给自定义 `fetch`、`cancel`、`reconnect` 用于关联；它们是 SDK/宿主标识，不自动等于后端 Run ID 或幂等键，内置 fetch 不会凭空增加后端幂等协议。公开 Run 事件对应 `execution.execute/resume` 创建的句柄；普通 UI 提交、重新生成和审批并不自动创建公开 Run。
