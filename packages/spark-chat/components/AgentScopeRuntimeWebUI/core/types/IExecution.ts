@@ -135,9 +135,13 @@ export interface IAgentScopeRuntimeWebUIExecutionController {
   ) => Promise<IAgentScopeRuntimeWebUICancelResult>;
   /** 继续已有 Run；断流恢复不会创建新的业务提交。 */
   /** Resumes an existing Run without creating a new business submission. */
+  /** 若该会话存在在途的输入框直接提交（尚未被后端接受/未结束），resume 为 no-op 并返回 undefined，不会中止该提交。 */
+  /** If a direct input submission is still in flight for the session (not yet accepted / not finished), resume is a no-op returning undefined and never aborts it. */
   resume: (
     options: IAgentScopeRuntimeWebUIResumeOptions,
-  ) => Promise<IAgentScopeRuntimeWebUIRunHandle>;
+  ) => Promise<IAgentScopeRuntimeWebUIRunHandle | undefined>;
+  /** 仅覆盖公开 Run 生命周期，不含输入框直接提交；判断会话是否空闲请结合输入 loading。 */
+  /** Covers public Run lifecycles only, not direct input submissions; combine with input loading to tell whether a session is idle. */
   getActiveRun: (
     sessionId?: string,
   ) => Promise<IAgentScopeRuntimeWebUIRunHandle | undefined>;

@@ -537,3 +537,78 @@ test(
     );
   },
 );
+
+test(
+  'resume is a no-op while a direct input submission awaits response headers',
+  { timeout: 3000 },
+  async () => {
+    const headers = deferred();
+    const stream = sse([], true);
+    let signal;
+    let reconnectCalled = false;
+    const state = setup({
+      fetch: async (data) => {
+        signal = data.signal;
+        // Response headers are delayed past the host recovery poll interval.
+        await headers.promise;
+        return stream.response;
+      },
+      reconnect: async () => {
+        reconnectCalled = true;
+        return sse([terminal]).response;
+      },
+    });
+    let accepted = false;
+    const submission = state.controller.handleSubmit(
+      { query: 'hello' },
+      { onAccepted: () => (accepted = true) },
+    );
+    // The direct submission is dispatched and loading, but not yet accepted.
+    await until(() => signal && state.loading['chat-A']);
+    assert.equal(accepted, false);
+    assert.equal(
+      state.handlers.handleGetActiveRun({ sessionId: 'chat-A' }),
+      undefined,
+    );
+    // Host recovery poll fires: running backend + no public Run -> resume().
+    const resumed = state.handlers.handleResumeExecution({
+      sessionId: 'chat-A',
+    });
+    assert.equal(resumed, undefined);
+    assert.equal(reconnectCalled, false);
+    assert.equal(signal.aborted, false);
+    // Headers arrive late; acceptance and input cleanup must still happen.
+    headers.resolve();
+    stream.emit(terminal);
+    stream.close();
+    await submission;
+    assert.equal(accepted, true);
+    assert.equal(signal.aborted, false);
+    assert.equal(reconnectCalled, false);
+    assert.equal(state.loading['chat-A'], false);
+    assert.equal(state.store.get('chat-A').at(-1).msgStatus, 'finished');
+  },
+);
+
+test(
+  'resume reconnects normally once the direct submission has settled',
+  { timeout: 3000 },
+  async () => {
+    let reconnectCalled = false;
+    const state = setup({
+      fetch: async () => sse([terminal]).response,
+      reconnect: async () => {
+        reconnectCalled = true;
+        return sse([terminal]).response;
+      },
+    });
+    await state.controller.handleSubmit({ query: 'hello' });
+    assert.equal(state.loading['chat-A'], false);
+    const resumed = state.handlers.handleResumeExecution({
+      sessionId: 'chat-A',
+    });
+    assert.ok(resumed);
+    await resumed.completion;
+    assert.equal(reconnectCalled, true);
+  },
+);

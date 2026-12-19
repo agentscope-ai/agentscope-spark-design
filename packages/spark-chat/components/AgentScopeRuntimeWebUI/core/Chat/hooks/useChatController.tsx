@@ -305,6 +305,14 @@ export default function useChatController() {
         () => handleCancelRef.current?.(),
       );
 
+      // A direct submission (no public Run) owns the transport until it
+      // settles. Track it so reconnect/resume cannot abort it unseen —
+      // especially the window after dispatch but before backend acceptance.
+      // Set only once earlier guards pass, so an early throw leaves no flag.
+      currentQARef.current.directSubmitRequestId = options?.runId
+        ? undefined
+        : myRequestId;
+
       let requestMessage: IAgentScopeRuntimeWebUIMessage | undefined;
       let responseMessage: IAgentScopeRuntimeWebUIMessage | undefined;
       let requestAccepted = false;
@@ -440,6 +448,9 @@ export default function useChatController() {
         console.error(error);
         throw error;
       } finally {
+        if (currentQARef.current.directSubmitRequestId === myRequestId) {
+          currentQARef.current.directSubmitRequestId = undefined;
+        }
         unregisterSubmission();
       }
       // mockRequest(mockdata);
@@ -592,6 +603,21 @@ export default function useChatController() {
           (!target?.sessionId || lifecycle.getSessionId() === target.sessionId),
       );
     },
+    [],
+  );
+
+  // A direct input submission owns the session transport without registering
+  // a public Run lifecycle, so it is invisible to getActiveRun(). Reconnect /
+  // resume paths must consult this before aborting the active request, or they
+  // would kill an in-flight submission (possibly before backend acceptance)
+  // and strand the sent input. Only the still-active request id counts, so a
+  // superseded or settled submission never blocks a later reconnect.
+  const hasInFlightDirectSubmit = useCallback(
+    (sessionId?: string) =>
+      !!sessionId &&
+      currentQARef.current.directSubmitRequestId ===
+        currentQARef.current.activeRequestId &&
+      currentQARef.current.activeSessionId === sessionId,
     [],
   );
 
@@ -898,6 +924,17 @@ export default function useChatController() {
         return false;
       }
 
+      // A live direct submission already owns this session's transport —
+      // possibly dispatched but not yet accepted (response headers pending).
+      // Aborting it would strand the sent input while the backend keeps
+      // processing, so reconnect must stand down instead of seizing it.
+      if (hasInFlightDirectSubmit(sessionId)) {
+        lifecycle?.markDisconnected(
+          new Error('chat session has an in-flight direct submission'),
+        );
+        return false;
+      }
+
       const { blockedByPeer, queueSessionId } = prepareReconnect(sessionId);
       if (blockedByPeer) {
         lifecycle?.markDisconnected(
@@ -992,6 +1029,7 @@ export default function useChatController() {
       handleReconnectSettledIdle,
       createExecution,
       findActiveRunLifecycle,
+      hasInFlightDirectSubmit,
       markQueueSessionActive,
       messageHandler,
       prepareReconnect,
@@ -1005,12 +1043,22 @@ export default function useChatController() {
   };
 
   const resumeRun = useCallback(
-    (options: IAgentScopeRuntimeWebUIResumeOptions) => {
+    (
+      options: IAgentScopeRuntimeWebUIResumeOptions,
+    ): IAgentScopeRuntimeWebUIRunHandle | undefined => {
       let lifecycle = findActiveRunLifecycle({
         runId: options.runId,
         sessionId: options.sessionId,
       });
       if (!lifecycle) {
+        // No public Run owns this session. If a direct input submission is
+        // still in flight (dispatched, possibly awaiting response headers),
+        // it is the active consumer: resume() must be a no-op rather than
+        // fabricate a Run and abort that submission. The host can retry once
+        // the submission settles.
+        if (hasInFlightDirectSubmit(options.sessionId)) {
+          return undefined;
+        }
         lifecycle = createRunLifecycle({
           runId: options.runId,
           clientRequestId: options.clientRequestId,
@@ -1034,7 +1082,12 @@ export default function useChatController() {
       });
       return lifecycle.handle;
     },
-    [createRunLifecycle, findActiveRunLifecycle, handleReconnect],
+    [
+      createRunLifecycle,
+      findActiveRunLifecycle,
+      handleReconnect,
+      hasInFlightDirectSubmit,
+    ],
   );
 
   const getActiveRun = useCallback(
